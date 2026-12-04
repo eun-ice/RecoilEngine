@@ -1,7 +1,6 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
-#ifndef GUI_HANDLER_H
-#define GUI_HANDLER_H
+#pragma once
 
 #include <vector>
 
@@ -113,6 +112,17 @@ public:
 	void LayoutIcons(bool useSelectionPage);
 
 private:
+	struct DefaultCommandTarget {
+		int unitID = -1;
+		int featureID = -1;
+		int creationFrame = -1;
+		float distance = 0.0f;
+		float range = 0.0f;
+	};
+
+	int GetDefaultCommand(int x, int y, const float3& cameraPos, const float3& mouseDir, DefaultCommandTarget* target) const;
+	Command GetCommand(int mouseX, int mouseY, int buttonHint, bool preview, const float3& cameraPos, const float3& mouseDir, const DefaultCommandTarget* pressTarget);
+
 	void GiveCommand(const Command& cmd, bool fromUser = true);
 	void GiveCommandsNow();
 	bool LayoutCustomIcons(bool useSelectionPage);
@@ -185,6 +195,7 @@ private:
 	int maxPage = 0;
 	int activePage = 0;
 	int defaultCmdMemory = -1;
+	DefaultCommandTarget defaultTargetMemory;
 	int explicitCommand = -1;
 	int curIconCommand = -1;
 
@@ -273,6 +284,4 @@ public:
 };
 
 extern CGuiHandler* guihandler;
-
-#endif /* GUI_HANDLER_H */
 

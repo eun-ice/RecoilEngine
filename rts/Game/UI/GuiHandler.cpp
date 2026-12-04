@@ -2,6 +2,8 @@
 
 #include "GuiHandler.h"
 
+#include <limits>
+
 #include <Rml/Backends/RmlUi_Backend.h>
 #include "CommandColors.h"
 #include "KeyBindings.h"
@@ -32,6 +34,7 @@
 #include "Rendering/Textures/Bitmap.h"
 #include "Rendering/Textures/NamedTextures.h"
 #include "Sim/Features/Feature.h"
+#include "Sim/Features/FeatureHandler.h"
 #include "Sim/Misc/LosHandler.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "Sim/Units/CommandAI/CommandAI.h"
@@ -1216,6 +1219,23 @@ bool CGuiHandler::TryTarget(const SCommandDescription& cmdDesc) const
 }
 
 
+static int GetCommandDragThreshold(int commandType)
+{
+	switch (commandType) {
+		case CMDTYPE_ICON_FRONT:
+			return mouse->dragFrontCommandThreshold;
+		case CMDTYPE_ICON_UNIT_OR_RECTANGLE:
+			return mouse->dragBoxCommandThreshold;
+		case CMDTYPE_ICON_UNIT_OR_AREA:
+		case CMDTYPE_ICON_UNIT_FEATURE_OR_AREA:
+		case CMDTYPE_ICON_AREA:
+			return mouse->dragCircleCommandThreshold;
+		default:
+			return std::numeric_limits<int>::max();
+	}
+}
+
+
 bool CGuiHandler::MousePress(int x, int y, int button)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -1257,7 +1277,8 @@ bool CGuiHandler::MousePress(int x, int y, int button)
 	}
 	if (button == SDL_BUTTON_RIGHT) {
 		activeMousePress = true;
-		defaultCmdMemory = GetDefaultCommand(x, y);
+		const auto& press = mouse->buttons[button];
+		defaultCmdMemory = GetDefaultCommand(x, y, press.camPos, press.dir, &defaultTargetMemory);
 		return true;
 	}
 
@@ -1300,9 +1321,17 @@ void CGuiHandler::MouseRelease(int x, int y, int button, const float3& cameraPos
 		}
 	}
 
+	bool defaultClick = false;
+	DefaultCommandTarget pressTarget;
 	if ((button == SDL_BUTTON_RIGHT) && (iconCmd == -1)) {
-		// right click -> set the default cmd
-		SetActiveCommandIndex(defaultCmdMemory);
+		const int defaultCmd = defaultCmdMemory;
+		defaultClick = size_t(defaultCmd) < commands.size() &&
+		               mouse->buttons[button].movement <= GetCommandDragThreshold(commands[defaultCmd].type);
+
+		if (defaultClick)
+			pressTarget = defaultTargetMemory;
+
+		SetActiveCommandIndex(defaultCmd);
 		defaultCmdMemory = -1;
 	}
 
@@ -1313,7 +1342,7 @@ void CGuiHandler::MouseRelease(int x, int y, int button, const float3& cameraPos
 
 	// not over a button, try to execute a command
 	// note: this executes GiveCommand for build-icon clicks if !preview
-	const Command c = GetCommand(x, y, button, false, cameraPos, mouseDir);
+	const Command c = GetCommand(x, y, button, false, cameraPos, mouseDir, defaultClick ? &pressTarget : nullptr);
 
 	if (c.GetID() == CMD_FAILED) {
 		// failed indicates we should not finish the current command
@@ -1696,6 +1725,12 @@ float CGuiHandler::GetNumberInput(const SCommandDescription& cd) const
 // LuaUnsyncedRead::GetDefaultCommand --> GetDefaultCommand
 int CGuiHandler::GetDefaultCommand(int x, int y, const float3& cameraPos, const float3& mouseDir) const
 {
+	return GetDefaultCommand(x, y, cameraPos, mouseDir, nullptr);
+}
+
+
+int CGuiHandler::GetDefaultCommand(int x, int y, const float3& cameraPos, const float3& mouseDir, DefaultCommandTarget* target) const
+{
 	RECOIL_DETAILED_TRACY_ZONE;
 	CInputReceiver* ir = nullptr;
 
@@ -1705,26 +1740,31 @@ int CGuiHandler::GetDefaultCommand(int x, int y, const float3& cameraPos, const 
 	if ((ir != nullptr) && (ir != minimap))
 		return -1;
 
-	int cmdID = -1;
+	const CUnit* unit = nullptr;
+	const CFeature* feature = nullptr;
+	const float viewRange = camera->GetFarPlaneDist() * 1.4f;
+	float dist = 0.0f;
 
-	{
-		const CUnit* unit = nullptr;
-		const CFeature* feature = nullptr;
+	if ((ir == minimap) && (minimap->FullProxy())) {
+		unit = minimap->GetSelectUnit(minimap->GetMapPosition(x, y));
+		if (target != nullptr && unit == nullptr)
+			dist = CGround::LineGroundCol(cameraPos, mouseDir, viewRange, false);
+	} else {
+		dist = TraceRay::GuiTraceRay(cameraPos, mouseDir, viewRange, nullptr, unit, feature, true);
+		const float3 hit = cameraPos + mouseDir * dist;
 
-		if ((ir == minimap) && (minimap->FullProxy())) {
-			unit = minimap->GetSelectUnit(minimap->GetMapPosition(x, y));
-		} else {
-			const float viewRange = camera->GetFarPlaneDist() * 1.4f;
-			const float dist = TraceRay::GuiTraceRay(cameraPos, mouseDir, viewRange, nullptr, unit, feature, true);
-			const float3 hit = cameraPos + mouseDir * dist;
-
-			// make sure the ray hit in the map
-			if (unit == nullptr && feature == nullptr && !hit.IsInBounds())
-				return -1;
-		}
-
-		cmdID = selectedUnitsHandler.GetDefaultCmd(unit, feature);
+		// make sure the ray hit in the map
+		if (unit == nullptr && feature == nullptr && !hit.IsInBounds())
+			return -1;
 	}
+
+	if (target != nullptr) {
+		const CSolidObject* object = unit != nullptr ? static_cast<const CSolidObject*>(unit) : feature;
+		*target = {unit != nullptr ? unit->id : -1, feature != nullptr ? feature->id : -1,
+		           object != nullptr ? object->creationFrame : -1, dist, viewRange};
+	}
+
+	const int cmdID = selectedUnitsHandler.GetDefaultCmd(unit, feature);
 
 	// make sure the command is currently available
 	for (int c = 0; c < (int)commands.size(); c++) {
@@ -2185,6 +2225,12 @@ bool ZeroRadiusAllowed(const Command &c) {
 
 Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool preview, const float3& cameraPos, const float3& mouseDir)
 {
+	return GetCommand(mouseX, mouseY, buttonHint, preview, cameraPos, mouseDir, nullptr);
+}
+
+
+Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool preview, const float3& cameraPos, const float3& mouseDir, const DefaultCommandTarget* pressTarget)
+{
 	RECOIL_DETAILED_TRACY_ZONE;
 	const Command defaultRet(CMD_FAILED);
 
@@ -2218,7 +2264,36 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 		return Command(CMD_STOP);
 	}
 
-	switch (commands[tempInCommand].type) {
+	const int commandType = commands[tempInCommand].type;
+	const auto& press = mouse->buttons[button];
+	const bool isDrag = pressTarget == nullptr && press.movement > GetCommandDragThreshold(commandType);
+	if (preview && button == SDL_BUTTON_RIGHT && press.pressed && activeMousePress && !isDrag)
+		pressTarget = &defaultTargetMemory;
+
+	const CUnit* unit = nullptr;
+	const CFeature* feature = nullptr;
+	if (pressTarget != nullptr) {
+		// Guard against an object ID being reused while the button is held.
+		if (pressTarget->unitID >= 0) {
+			unit = unitHandler.GetUnit(pressTarget->unitID);
+			if (unit == nullptr || unit->isDead || unit->creationFrame != pressTarget->creationFrame)
+				return Command(CMD_STOP);
+		} else if (pressTarget->featureID >= 0) {
+			feature = featureHandler.GetFeature(pressTarget->featureID);
+			if (feature == nullptr || feature->deleteMe || feature->creationFrame != pressTarget->creationFrame)
+				return Command(CMD_STOP);
+		}
+	}
+
+	const float3& targetCameraPos = pressTarget != nullptr ? press.camPos : cameraPos;
+	const float3& targetMouseDir = pressTarget != nullptr ? press.dir : mouseDir;
+	const float targetRange = pressTarget != nullptr ? pressTarget->range : camera->GetFarPlaneDist() * 1.4f;
+	const auto traceTarget = [&] {
+		return pressTarget != nullptr ? pressTarget->distance :
+		       TraceRay::GuiTraceRay(cameraPos, mouseDir, targetRange, nullptr, unit, feature, true);
+	};
+
+	switch (commandType) {
 		case CMDTYPE_NUMBER: {
 			return CheckCommand(Command(commands[tempInCommand].id, CreateOptions(button), GetNumberInput(commands[tempInCommand])));
 		}
@@ -2232,12 +2307,12 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 		}
 
 		case CMDTYPE_ICON_MAP: {
-			float dist = CGround::LineGroundCol(cameraPos, cameraPos + (mouseDir * camera->GetFarPlaneDist() * 1.4f), false);
+			float dist = CGround::LineGroundCol(targetCameraPos, targetMouseDir, targetRange, false);
 
 			if (dist < 0.0f)
-				dist = CGround::LinePlaneCol(cameraPos, mouseDir, camera->GetFarPlaneDist() * 1.4f, cameraPos.y + (mouseDir.y * camera->GetFarPlaneDist() * 1.4f));
+				dist = CGround::LinePlaneCol(targetCameraPos, targetMouseDir, targetRange, targetCameraPos.y + targetMouseDir.y * targetRange);
 
-			return CheckCommand(Command(commands[tempInCommand].id, CreateOptions(button), cameraPos + (mouseDir * dist)));
+			return CheckCommand(Command(commands[tempInCommand].id, CreateOptions(button), targetCameraPos + targetMouseDir * dist));
 		}
 
 		case CMDTYPE_ICON_BUILDING: {
@@ -2290,10 +2365,7 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 		}
 
 		case CMDTYPE_ICON_UNIT: {
-			const CUnit* unit = nullptr;
-			const CFeature* feature = nullptr;
-
-			TraceRay::GuiTraceRay(cameraPos, mouseDir, camera->GetFarPlaneDist() * 1.4f, nullptr, unit, feature, true);
+			traceTarget();
 
 			if (unit == nullptr)
 				return defaultRet;
@@ -2306,13 +2378,9 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 		case CMDTYPE_ICON_UNIT_OR_MAP: {
 			Command c(commands[tempInCommand].id, CreateOptions(button));
 
-			const CUnit* unit = nullptr;
-			const CFeature* feature = nullptr;
+			const float isectDist = traceTarget();
 
-			const float traceDist = camera->GetFarPlaneDist() * 1.4f;
-			const float isectDist = TraceRay::GuiTraceRay(cameraPos, mouseDir, traceDist, nullptr, unit, feature, true);
-
-			if (isectDist > (traceDist - 300.0f))
+			if (isectDist > (targetRange - 300.0f))
 				return defaultRet;
 
 			if (unit != nullptr) {
@@ -2320,7 +2388,7 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 				c.PushParam(unit->id);
 			} else {
 				// clicked in map
-				c.PushPos(cameraPos + (mouseDir * isectDist));
+				c.PushPos(targetCameraPos + targetMouseDir * isectDist);
 			}
 			return CheckCommand(c);
 		}
@@ -2341,7 +2409,7 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 
 			Command c(commands[tempInCommand].id, CreateOptions(button), innerPos);
 
-			if (mouse->buttons[button].movement > mouse->dragFrontCommandThreshold) {
+			if (isDrag) {
 				// only create the front if the mouse has moved enough
 				if ((outerDist = CGround::LineGroundCol(cameraPos, cameraPos + mouseDir * traceDist, false)) < 0.0f)
 					outerDist = CGround::LinePlaneCol(cameraPos, mouseDir, traceDist, innerPos.y);
@@ -2370,12 +2438,10 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 
 			Command c(commands[tempInCommand].id, CreateOptions(button));
 
-			if (mouse->buttons[button].movement <= mouse->dragCircleCommandThreshold) {
-				const CUnit* unit = nullptr;
-				const CFeature* feature = nullptr;
-				const float dist2 = TraceRay::GuiTraceRay(cameraPos, mouseDir, camera->GetFarPlaneDist() * 1.4f, NULL, unit, feature, true);
+			if (!isDrag) {
+				const float dist2 = traceTarget();
 
-				if (dist2 > (camera->GetFarPlaneDist() * 1.4f - 300) && (commands[tempInCommand].type != CMDTYPE_ICON_UNIT_FEATURE_OR_AREA))
+				if (dist2 > (targetRange - 300.0f) && commandType != CMDTYPE_ICON_UNIT_FEATURE_OR_AREA)
 					return defaultRet;
 
 				if (feature && commands[tempInCommand].type == CMDTYPE_ICON_UNIT_FEATURE_OR_AREA) { // clicked on feature
@@ -2390,7 +2456,7 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 					if (explicitCommand < 0 || !ZeroRadiusAllowed(c))
 						return defaultRet;
 
-					c.PushPos(cameraPos + (mouseDir * dist2));
+					c.PushPos(targetCameraPos + targetMouseDir * dist2);
 					c.PushParam(0); // zero radius
 
 					if (c.GetID() == CMD_UNLOAD_UNITS)
@@ -2431,14 +2497,10 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 		case CMDTYPE_ICON_UNIT_OR_RECTANGLE: {
 			Command c(commands[tempInCommand].id, CreateOptions(button));
 
-			if (mouse->buttons[button].movement <= mouse->dragBoxCommandThreshold) {
-				const CUnit* unit = nullptr;
-				const CFeature* feature = nullptr;
+			if (!isDrag) {
+				const float outerDist = traceTarget();
 
-				const float traceDist = camera->GetFarPlaneDist() * 1.4f;
-				const float outerDist = TraceRay::GuiTraceRay(cameraPos, mouseDir, traceDist, nullptr, unit, feature, true);
-
-				if (outerDist > (traceDist - 300.0f))
+				if (outerDist > (targetRange - 300.0f))
 					return defaultRet;
 
 				if (unit != nullptr) {
@@ -2449,7 +2511,7 @@ Command CGuiHandler::GetCommand(int mouseX, int mouseY, int buttonHint, bool pre
 					if (explicitCommand < 0)
 						return defaultRet;
 
-					c.PushPos(cameraPos + (mouseDir * outerDist));
+					c.PushPos(targetCameraPos + targetMouseDir * outerDist);
 				}
 			} else {
 				// create rectangular area-command
@@ -3653,7 +3715,7 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 			const SCommandDescription& cmdDesc = commands[cmdIndex];
 			switch (cmdDesc.type) {
 				case CMDTYPE_ICON_FRONT: {
-					if (mouse->buttons[button].movement > mouse->dragFrontCommandThreshold) {
+					if (mouse->buttons[button].movement > GetCommandDragThreshold(cmdDesc.type)) {
 						float maxSize = 1000000.0f;
 						float sizeDiv = 0.0f;
 
@@ -3675,7 +3737,7 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 					if (cmdDesc.params.size() == 1)
 						maxRadius = atof(cmdDesc.params[0].c_str());
 
-					if (mouse->buttons[button].movement > mouse->dragCircleCommandThreshold) {
+					if (mouse->buttons[button].movement > GetCommandDragThreshold(cmdDesc.type)) {
 						const float3 camTracePos = mouse->buttons[button].camPos;
 						const float3 camTraceDir = mouse->buttons[button].dir;
 
@@ -3740,7 +3802,7 @@ void CGuiHandler::DrawMapStuff(bool onMiniMap)
 
 				case CMDTYPE_ICON_UNIT_OR_RECTANGLE: {
 					// draw rectangular area-command
-					if (mouse->buttons[button].movement > mouse->dragBoxCommandThreshold) {
+					if (mouse->buttons[button].movement > GetCommandDragThreshold(cmdDesc.type)) {
 						const float3 camTracePos = mouse->buttons[button].camPos;
 						const float3 camTraceDir = mouse->buttons[button].dir;
 
