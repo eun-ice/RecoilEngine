@@ -10,6 +10,7 @@
 #include "System/Log/ILog.h"
 #include "System/FileSystem/ArchiveScanner.h"
 #include "System/Exceptions.h"
+#include "System/SafeUtil.h"
 #include "System/SpringMath.h"
 
 #include <fmt/format.h>
@@ -387,7 +388,7 @@ void CModInfo::Init(const std::string& modFileName)
 		//misc
 		const LuaTable& misc = root.SubTable("misc");
 
-		windChangeReportPeriod = static_cast<int>(math::roundf(misc.GetFloat("windChangeReportPeriod", static_cast<float>(windChangeReportPeriod) / GAME_SPEED) * GAME_SPEED));
+		windChangeReportPeriod = spring::SyncedFloatToInt(math::roundf(misc.GetFloat("windChangeReportPeriod", static_cast<float>(windChangeReportPeriod) / GAME_SPEED) * GAME_SPEED));
 	}
 
 	// Hard checks
