@@ -239,6 +239,22 @@ extern DECLSPEC Uint32 SDLCALL SDL_GetMouseState(int* x, int* y) {
 	return 0;
 }
 
+extern DECLSPEC SDL_Window* SDLCALL SDL_GetMouseFocus(void) {
+	return NULL;
+}
+
+extern DECLSPEC SDL_Window* SDLCALL SDL_GetKeyboardFocus(void) {
+	return NULL;
+}
+
+extern DECLSPEC Uint32 SDLCALL SDL_GetWindowID(SDL_Window* window) {
+	return 0;
+}
+
+extern DECLSPEC Uint32 SDLCALL SDL_GetTicks(void) {
+	return 0;
+}
+
 extern DECLSPEC int SDLCALL SDL_NumJoysticks() {
 	return 0;
 }
