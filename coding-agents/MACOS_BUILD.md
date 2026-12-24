@@ -110,6 +110,20 @@ Measured on an M1 Pro with 16 GiB, Mesa 26.3.0-rc1, a 1400x850 window and vsync 
 - mean Sim 16.8 ms, Draw 9.7 ms, Update 11.4 ms
 - SwapBuffers, the SDL present, costs 1.47 ms a frame
 
+## Swapping Command and Option
+
+Set `MacCmdActsAsAlt = 1` in the active `springsettings.cfg` and restart the engine.
+This adapts [Vandomas's Command-as-Alt setting](https://github.com/Vandomas/RecoilEngine-AppleSilicon/pull/8)
+to exchange both keys. By default the swap is off. The engine applies the swap
+before `MacCommandAsCtrl`, which defaults to 1. Command then works as Alt,
+Option works as Ctrl, and physical Control stays Ctrl. This includes keyboard
+shortcuts, mouse modifiers and the modifier state reported to widgets.
+
+To check it, try the same Alt binding with left and right Command, then try
+Option+V in a text field. Hold both keys to check Ctrl+Alt, switch windows
+and release them, then return to verify that neither modifier is stuck.
+Set `MacCmdActsAsAlt = 0` and restart to restore the original layout.
+
 ## Lua immediate mode
 
 `gl.BeginEnd` blocks draw with one `glDrawArrays`. The config `LuaImmediateModeBuffering` controls it, default 1, and `/set LuaImmediateModeBuffering 0` switches back to `glBegin`/`glEnd` at runtime.
