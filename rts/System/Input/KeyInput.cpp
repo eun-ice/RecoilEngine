@@ -145,6 +145,16 @@ namespace KeyInput {
 		std::sort(scanVec.begin(), scanVec.end(), keyCmp);
 
 #ifdef __APPLE__
+		// SDL's raw state still describes the physical modifiers. The normalized
+		// left keys are updated below, but right-hand keys also have their own slots.
+		if (MacKeyboard::SwapsCommandOption()) {
+			SetKeyPressed(SDLK_RALT, GetKeyModState(KMOD_RALT));
+			SetKeyPressed(SDLK_RGUI, GetKeyModState(KMOD_RGUI));
+			SetKeyPressed(SDLK_RCTRL, GetKeyModState(KMOD_RCTRL));
+			SetScanPressed(SDL_SCANCODE_RALT, GetKeyModState(KMOD_RALT));
+			SetScanPressed(SDL_SCANCODE_RGUI, GetKeyModState(KMOD_RGUI));
+			SetScanPressed(SDL_SCANCODE_RCTRL, GetKeyModState(KMOD_RCTRL));
+		}
 		for (const SDL_Scancode scanCode: MacKeyboard::GetHeldKeys()) {
 			ForcePressed(keyVec, SDL_GetKeyFromScancode(scanCode));
 			ForcePressed(scanVec, scanCode);
@@ -156,10 +166,10 @@ namespace KeyInput {
 		SetKeyPressed(SDLK_LCTRL , GetKeyModState(KMOD_CTRL ));
 		SetKeyPressed(SDLK_LGUI  , GetKeyModState(KMOD_GUI  ));
 		SetKeyPressed(SDLK_LSHIFT, GetKeyModState(KMOD_SHIFT));
-		SetKeyPressed(SDL_SCANCODE_LALT  , GetKeyModState(KMOD_ALT  ));
-		SetKeyPressed(SDL_SCANCODE_LCTRL , GetKeyModState(KMOD_CTRL ));
-		SetKeyPressed(SDL_SCANCODE_LGUI  , GetKeyModState(KMOD_GUI  ));
-		SetKeyPressed(SDL_SCANCODE_LSHIFT, GetKeyModState(KMOD_SHIFT));
+		SetScanPressed(SDL_SCANCODE_LALT  , GetKeyModState(KMOD_ALT  ));
+		SetScanPressed(SDL_SCANCODE_LCTRL , GetKeyModState(KMOD_CTRL ));
+		SetScanPressed(SDL_SCANCODE_LGUI  , GetKeyModState(KMOD_GUI  ));
+		SetScanPressed(SDL_SCANCODE_LSHIFT, GetKeyModState(KMOD_SHIFT));
 
 		// OR the emulated keys back in: the poll above only reflects real hardware,
 		// so anything held via debug.emulateKey* has to be re-applied here to show
@@ -199,7 +209,15 @@ namespace KeyInput {
 			if (!KeyInput::IsKeyPressed(keycode))
 				continue;
 
-			SDL_Event event;
+#ifdef __APPLE__
+			// This release passes through TranslateEvent again. Queue a physical key.
+			const auto physical = MacKeyboard::SwapCommandOption(scancode);
+			if (physical != scancode) {
+				scancode = physical;
+				keycode = SDL_SCANCODE_TO_KEYCODE(physical);
+			}
+#endif
+			SDL_Event event = {};
 			event.type = event.key.type = SDL_KEYUP;
 			event.key.state = SDL_RELEASED;
 			event.key.keysym.sym = keycode;
