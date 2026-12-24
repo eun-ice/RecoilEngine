@@ -9,6 +9,8 @@
 #include "Sim/Misc/GlobalConstants.h"
 #include "Sim/Misc/TeamHandler.h"
 #include "System/ContainerUtil.h"
+#include "System/Log/ILog.h"
+#include "System/SafeUtil.h"
 #include "System/Threading/ThreadPool.h"
 
 #ifndef UNIT_TEST
@@ -123,8 +125,8 @@ void CQuadField::Kill()
 int2 CQuadField::WorldPosToQuadField(const float3 p) const
 {
 	return int2(
-		std::clamp(int(p.x / quadSizeX), 0, numQuadsX - 1),
-		std::clamp(int(p.z / quadSizeZ), 0, numQuadsZ - 1)
+		spring::ClampFloatToInt(p.x / quadSizeX, 0, numQuadsX - 1),
+		spring::ClampFloatToInt(p.z / quadSizeZ, 0, numQuadsZ - 1)
 	);
 }
 
@@ -132,7 +134,8 @@ int2 CQuadField::WorldPosToQuadField(const float3 p) const
 int CQuadField::WorldPosToQuadFieldIdx(const float3 p) const
 {
 	RECOIL_DETAILED_TRACY_ZONE;
-	return std::clamp(int(p.z / quadSizeZ), 0, numQuadsZ - 1) * numQuadsX + std::clamp(int(p.x / quadSizeX), 0, numQuadsX - 1);
+	const int2 quad = WorldPosToQuadField(p);
+	return quad.y * numQuadsX + quad.x;
 }
 
 

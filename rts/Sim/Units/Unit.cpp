@@ -1,6 +1,8 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "System/RangesCompat.h"
+#include "System/SafeUtil.h"
+#include <limits>
 #include "UnitDef.h"
 #include "Unit.h"
 #include "UnitHandler.h"
@@ -284,8 +286,8 @@ void CUnit::PreInit(const UnitLoadParams& params)
 
 
 	// sensor parameters
-	realLosRadius    = std::clamp(int(unitDef->losRadius)    , 0, MAX_UNIT_SENSOR_RADIUS);
-	realAirLosRadius = std::clamp(int(unitDef->airLosRadius) , 0, MAX_UNIT_SENSOR_RADIUS);
+	realLosRadius    = spring::ClampFloatToInt(unitDef->losRadius, 0, MAX_UNIT_SENSOR_RADIUS);
+	realAirLosRadius = spring::ClampFloatToInt(unitDef->airLosRadius, 0, MAX_UNIT_SENSOR_RADIUS);
 	radarRadius      = std::clamp(    unitDef->radarRadius   , 0, MAX_UNIT_SENSOR_RADIUS);
 	sonarRadius      = std::clamp(    unitDef->sonarRadius   , 0, MAX_UNIT_SENSOR_RADIUS);
 	jammerRadius     = std::clamp(    unitDef->jammerRadius  , 0, MAX_UNIT_SENSOR_RADIUS);
@@ -590,8 +592,15 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
 	if (!updateDelta)
 		return;
 
-	if ((--nextPosErrorUpdate) > 0)
+	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
+		nextPosErrorUpdate = std::numeric_limits<int>::max();
 		return;
+	}
+
+	if (nextPosErrorUpdate > 1) {
+		--nextPosErrorUpdate;
+		return;
+	}
 
 	constexpr float errorScale = 1.0f / 256.0f;
 	constexpr float errorMults[] = {1.0f, -1.0f};
@@ -685,7 +694,7 @@ void CUnit::Update()
 	if (IsStunned()) {
 		// paralyzed weapons shouldn't reload
 		for (CWeapon* w: weapons) {
-			++(w->reloadStatus);
+			w->reloadStatus = spring::SaturatingAdd(w->reloadStatus, 1);
 		}
 
 		return;
@@ -2355,7 +2364,7 @@ void CUnit::IncomingMissile(CMissileProjectile* missile)
 	// always drop a flare for dramatic effect; only the
 	// first <N> missiles have a chance to go after this
 	if (lastFlareDrop < (gs->frameNum - unitDef->flareReloadTime * GAME_SPEED))
-		projMemPool.alloc<CFlareProjectile>(pos, speed, this, int((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
+		projMemPool.alloc<CFlareProjectile>(pos, speed, this, spring::SyncedFloatToInt((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
 
 	const auto missileIter = std::find(incomingMissiles.begin(), incomingMissiles.end(), nullptr);
 
