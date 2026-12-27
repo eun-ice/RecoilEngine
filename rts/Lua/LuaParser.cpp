@@ -11,6 +11,7 @@
 #include "System/float3.h"
 #include "System/float4.h"
 #include "LuaInclude.h"
+#include "LocalLuaCache.h"
 
 #include "LuaConstGame.h"
 #include "LuaConstEngine.h"
@@ -238,7 +239,7 @@ bool LuaParser::Execute()
 	int errorNum = 0;
 
 	LuaUtils::TracyRemoveAlsoExtras(code.data());
-	if ((errorNum = luaL_loadbuffer(L, code.c_str(), code.size(), codeLabel.c_str())) != 0) {
+	if ((errorNum = LocalLuaCache::Load(L, code.c_str(), code.size(), codeLabel.c_str())) != 0) {
 		SNPRINTF(errorBuf, sizeof(errorBuf), "[loadbuf] error %d (\"%s\") in %s", errorNum, lua_tostring(L, -1), codeLabel.c_str());
 		LUA_CLOSE(&L);
 
@@ -649,7 +650,7 @@ int LuaParser::Include(lua_State* L)
 	}
 
 	LuaUtils::TracyRemoveAlsoExtras(code.data());
-	int error = luaL_loadbuffer(L, code.c_str(), code.size(), filename.c_str());
+	int error = LocalLuaCache::Load(L, code.c_str(), code.size(), filename.c_str());
 	if (error != 0) {
 		char buf[1024];
 		SNPRINTF(buf, sizeof(buf), "error = %i, %s, %s\n", error, filename.c_str(), lua_tostring(L, -1));

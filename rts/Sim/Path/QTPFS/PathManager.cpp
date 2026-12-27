@@ -49,6 +49,9 @@
 #include "Utils/DestroyEntityUtils.h"
 #include "Utils/SyncUpdatedPathsSystemUtils.h"
 #include "Registry.h"
+#if defined(__linux__) || defined(__APPLE__)
+#include "InitialPathCache.h"
+#endif
 
 #include <assert.h>
 #include "System/Misc/TracyDefs.h"
@@ -453,7 +456,31 @@ void QTPFS::PathManager::Load() {
 		sha512::dump_digest(mapCheckSum, mapCheckSumHex);
 		sha512::dump_digest(modCheckSum, modCheckSumHex);
 
-		InitNodeLayersThreaded(MAP_RECTANGLE);
+#if defined(__linux__) || defined(__APPLE__)
+		InitialPathCache initial;
+		if (initial.Prepare(mapCheckSum, modCheckSum, rootSize, numMoveDefs)) {
+			std::vector<InitialLayer> layers(numMoveDefs);
+			if (initial.Read(layers)) {
+				streflop::streflop_init<streflop::Simple>();
+				for (int i = 0; i < numMoveDefs; ++i) {
+					InitNodeLayer(i, MAP_RECTANGLE);
+					layers[i].Restore(nodeLayers[i]);
+					pathCache.SetLayerPathCount(i, INITIAL_PATH_RESERVE);
+				}
+				for (auto& td: updateThreadData)
+					td.Reset();
+				LOG("[InitialQTPFS] hit, %d layers", numMoveDefs);
+			} else {
+				layers.clear();
+				InitNodeLayersThreaded(MAP_RECTANGLE);
+				const bool saved = initial.Write(nodeLayers);
+				LOG("[InitialQTPFS] miss, %s", saved ? "saved" : "not saved");
+			}
+		} else
+#endif
+		{
+			InitNodeLayersThreaded(MAP_RECTANGLE);
+		}
 
 		// This system syncs the background pathing requests.
 		SyncUpdatedPathsSystem::Init();
