@@ -131,6 +131,8 @@ public:
 	static TypedRenderBuffer<VA_TYPE_C>& GetMiniMapLinesRB();
 	static TypedRenderBuffer<VA_TYPE_C>& GetMiniMapPointsRB();
 private:
+	int LoadAtlases();
+	bool reusableFX = false;
 	static void ParseAtlasTextures(const bool, const LuaTable&, spring::unordered_set<std::string>&, CTextureAtlas*);
 
 	void DrawProjectiles(int modelType, bool drawReflection, bool drawRefraction);

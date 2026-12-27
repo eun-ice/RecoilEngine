@@ -1,11 +1,16 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "Rendering/GL/myGL.h"
+#include "Game/RestartAssets.h"
+#include <cstdlib>
+#include <string_view>
+#include <tuple>
 
 #include <Rml/Backends/RmlUi_Backend.h>
 #include <RmlUi/Core.h>
 #include "Game.h"
 #include "Lua/LocalLuaCache.h"
+#include "System/FileSystem/ArchiveScanner.h"
 #include "Camera.h"
 #include "CameraHandler.h"
 #include "ChatMessage.h"
@@ -377,6 +382,31 @@ void CGame::Load(const std::string& mapFileName)
 	try {
 		LOG("[Game::%s][1] globalQuit=%d threaded=%d", __func__, globalQuit.load(), !Threading::IsMainThread());
 
+		// A local demo restart keeps the same GL context. Do not retain assets
+		// across different demos, archives, graphics settings or loading threads.
+		bool eligible = false;
+#ifndef HEADLESS
+		const char* reuse = std::getenv("BAR_RELOAD_REUSE");
+		eligible = CGameSetup::forceOnlyLocal && gameSetup->hostDemo && Threading::IsMainThread()
+			&& reuse && std::string_view(reuse) == "on";
+#endif
+		if (eligible) {
+			const auto key = std::make_tuple(gameSetup->demoName, gameSetup->mapName, gameSetup->modName,
+				archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->mapName),
+				archiveScanner->GetArchiveCompleteChecksumBytes(gameSetup->modName),
+				configHandler->GetInt("MaxTextureAtlasSizeX"), configHandler->GetInt("MaxTextureAtlasSizeY"),
+				configHandler->GetBool("CubeTexGenerateMipMaps"), configHandler->GetBool("SMFTextureStreaming"),
+				configHandler->GetFloat("SMFTexAniso"), configHandler->GetFloat("SSMFTexAniso"),
+				configHandler->GetFloat("SMFTextureLodBias"));
+			static auto last = key;
+			RestartAssets::match = RestartAssets::ready && key == last;
+			last = key;
+			LOG("[RestartAssets] match=%d", RestartAssets::match);
+		}
+		if (!eligible || !RestartAssets::match)
+			RestartAssets::Clear();
+		RestartAssets::active = eligible;
+		RestartAssets::ready = false;
 		LoadMap(mapFileName);
 		Watchdog::ClearTimer(WDT_LOAD);
 		LoadDefs(defsParser);
@@ -525,6 +555,10 @@ void CGame::Load(const std::string& mapFileName)
 	if (!forcedQuit && IsSavedGame())
 		saveFileHandler->PostLoad();
 
+	RestartAssets::match = false;
+	if (forcedQuit)
+		RestartAssets::Clear();
+	RestartAssets::ready = RestartAssets::active;
 	LocalLuaCache::Report();
 	Watchdog::DeregisterThread(WDT_LOAD);
 	AddTimedJobs();

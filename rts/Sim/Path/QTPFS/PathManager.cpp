@@ -51,6 +51,7 @@
 #include "Registry.h"
 #if defined(__linux__) || defined(__APPLE__)
 #include "InitialPathCache.h"
+#include "Game/RestartAssets.h"
 #endif
 
 #include <assert.h>
@@ -459,8 +460,17 @@ void QTPFS::PathManager::Load() {
 #if defined(__linux__) || defined(__APPLE__)
 		InitialPathCache initial;
 		if (initial.Prepare(mapCheckSum, modCheckSum, rootSize, numMoveDefs)) {
-			std::vector<InitialLayer> layers(numMoveDefs);
-			if (initial.Read(layers)) {
+			// Restore fresh live nodes from the same validated initial layers
+			// as the disk cache. Recheck all pathing inputs on each restart.
+			struct InitialPaths {
+				sha512::raw_digest key = {};
+				std::vector<InitialLayer> layers;
+			};
+			auto* data = RestartAssets::active ? &RestartAssets::Store<InitialPaths>() : nullptr;
+			const bool hit = data && RestartAssets::match && data->key == initial.key && data->layers.size() == numMoveDefs;
+			std::vector<InitialLayer> fresh(hit ? 0 : numMoveDefs);
+			auto& layers = hit ? data->layers : fresh;
+			if (hit || initial.Read(layers)) {
 				streflop::streflop_init<streflop::Simple>();
 				for (int i = 0; i < numMoveDefs; ++i) {
 					InitNodeLayer(i, MAP_RECTANGLE);
@@ -469,11 +479,23 @@ void QTPFS::PathManager::Load() {
 				}
 				for (auto& td: updateThreadData)
 					td.Reset();
+				if (hit) {
+					LOG("[RestartAssets] path hit");
+				} else if (data) {
+					data->key = initial.key;
+					data->layers = std::move(fresh);
+				}
 				LOG("[InitialQTPFS] hit, %d layers", numMoveDefs);
 			} else {
 				layers.clear();
 				InitNodeLayersThreaded(MAP_RECTANGLE);
-				const bool saved = initial.Write(nodeLayers);
+				const bool saved = initial.Write(nodeLayers, data ? &data->layers : nullptr);
+				if (data) {
+					if (saved)
+						data->key = initial.key;
+					else
+						data->layers.clear();
+				}
 				LOG("[InitialQTPFS] miss, %s", saved ? "saved" : "not saved");
 			}
 		} else

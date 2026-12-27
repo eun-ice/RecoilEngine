@@ -2,6 +2,7 @@
 
 
 #include "ProjectileDrawer.h"
+#include "Game/RestartAssets.h"
 
 #include <tuple>
 #include <bit>
@@ -191,11 +192,21 @@ void CProjectileDrawer::KillStatic(bool reload) {
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapLinesRB() { return projectileDrawer->minimapLinesRB; }
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapPointsRB() { return projectileDrawer->minimapPointsRB; }
 
-void CProjectileDrawer::Init() {
-	RECOIL_DETAILED_TRACY_ZONE;
-	eventHandler.AddClient(this);
+namespace {
+	struct FxImages {
+		std::unique_ptr<CTextureAtlas> projectiles, ground;
+		int smoke = 0;
+	};
+}
 
-	loadscreen->SetLoadMessage("Creating Projectile Textures");
+int CProjectileDrawer::LoadAtlases() {
+	if (auto saved = RestartAssets::Take<FxImages>()) {
+		textureAtlas = saved->projectiles.release();
+		groundFXAtlas = saved->ground.release();
+		reusableFX = true;
+		LOG("[RestartAssets] projectile atlases hit");
+		return saved->smoke;
+	}
 
 	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
 	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
@@ -306,13 +317,26 @@ void CProjectileDrawer::Init() {
 		ParseAtlasTextures(false, mapResGroundFXTexturesTable, blockedTexNames, groundFXAtlas);
 	}
 
-	if (!textureAtlas->Finalize()) {
+	reusableFX = textureAtlas->Finalize();
+	if (!reusableFX) {
 #ifndef HEADLESS
 		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
 #endif
 	}
+	if (!groundFXAtlas->Finalize()) {
+		reusableFX = false;
+		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
+	}
+	return smokeTexCount;
+}
 
+void CProjectileDrawer::Init() {
+	RECOIL_DETAILED_TRACY_ZONE;
+	eventHandler.AddClient(this);
 
+	loadscreen->SetLoadMessage("Creating Projectile Textures");
+
+	const int smokeTexCount = LoadAtlases();
 	flaretex        = &textureAtlas->GetTexture("flare");
 	explotex        = &textureAtlas->GetTexture("explo");
 	explofadetex    = &textureAtlas->GetTexture("explofade");
@@ -350,9 +374,6 @@ void CProjectileDrawer::Init() {
 	wrecktex           = &textureAtlas->GetTextureWithBackup("wrecktexture",           "circularthingy");
 	plasmatex          = &textureAtlas->GetTextureWithBackup("plasmatexture",          "circularthingy");
 
-
-	if (!groundFXAtlas->Finalize())
-		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
 
 	groundflashtex = &groundFXAtlas->GetTexture("groundflash");
 	groundringtex = &groundFXAtlas->GetTexture("groundring");
@@ -448,6 +469,12 @@ void CProjectileDrawer::Kill() {
 	autoLinkedEvents.clear();
 
 	glDeleteTextures(8, perlinBlendTex);
+	if (RestartAssets::saving && reusableFX && textureAtlas && groundFXAtlas) {
+		auto& saved = RestartAssets::Store<FxImages>();
+		saved.projectiles.reset(std::exchange(textureAtlas, nullptr));
+		saved.ground.reset(std::exchange(groundFXAtlas, nullptr));
+		saved.smoke = smokeTextures.size();
+	}
 	spring::SafeDelete(textureAtlas);
 	spring::SafeDelete(groundFXAtlas);
 
@@ -1272,6 +1299,8 @@ void CProjectileDrawer::UpdateTextures() {
 }
 
 void CProjectileDrawer::UpdatePerlin() {
+	// This writes into the atlas. Never carry modified texels to another game.
+	reusableFX = false;
 	RECOIL_DETAILED_TRACY_ZONE;
 	perlinFB.Bind();
 	glViewport(perlintex->xstart * (textureAtlas->GetSize()).x, perlintex->ystart * (textureAtlas->GetSize()).y, perlinTexSize, perlinTexSize);

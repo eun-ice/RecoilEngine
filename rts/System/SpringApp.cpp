@@ -24,6 +24,7 @@
 
 
 #include "Rendering/GL/myGL.h"
+#include "Game/RestartAssets.h"
 #include "System/SpringApp.h"
 #ifndef HEADLESS
 #include "aGui/Gui.h"
@@ -784,8 +785,12 @@ void SpringApp::Reload(const std::string script)
 
 	LOG("[SpringApp::%s][4]", __func__);
 
-	// PreGame allocates clientNet, so we need to delete our old connection
+	// Only transfer graphics during teardown of a completed local replay.
+	RestartAssets::saving = game && RestartAssets::ready && !script.empty();
+	if (!RestartAssets::saving)
+		RestartAssets::Clear();
 	spring::SafeDelete(game);
+	RestartAssets::saving = false;
 	spring::SafeDelete(pregame);
 
 	spring::SafeDelete(clientNet);
@@ -1026,6 +1031,7 @@ void SpringApp::Kill(bool fromRun)
 	spring::SafeDelete(game);
 	spring::SafeDelete(pregame);
 	spring::SafeDelete(luaMenuController);
+	RestartAssets::Clear();
 
 	LuaMemPool::KillStatic();
 

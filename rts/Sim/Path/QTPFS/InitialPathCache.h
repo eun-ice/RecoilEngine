@@ -264,7 +264,7 @@ namespace QTPFS {
 			return ok;
 		}
 
-		bool Write(const std::vector<NodeLayer>& layers) {
+		bool Write(const std::vector<NodeLayer>& layers, std::vector<InitialLayer>* keep = nullptr) {
 			std::string temp = file + ".XXXXXX";
 			const int fd = mkstemp(temp.data());
 			if (fd < 0)
@@ -277,12 +277,18 @@ namespace QTPFS {
 			}
 			Stream out{fp, maxBytes - 4, true};
 			bool ok = out.Transfer(key.data(), key.size());
+			if (keep) {
+				keep->clear();
+				keep->reserve(layers.size());
+			}
 			for (const auto& layer: layers) {
 				InitialLayer snapshot;
 				if (!ok || !snapshot.Capture(layer) || !out.Layer(snapshot, roots)) {
 					ok = false;
 					break;
 				}
+				if (keep)
+					keep->emplace_back(std::move(snapshot));
 			}
 			ok = ok && fwrite(&out.crc, sizeof(out.crc), 1, fp) == 1;
 			ok = fclose(fp) == 0 && ok;
