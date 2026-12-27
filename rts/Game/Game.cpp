@@ -5,6 +5,7 @@
 #include <Rml/Backends/RmlUi_Backend.h>
 #include <RmlUi/Core.h>
 #include "Game.h"
+#include "Lua/LocalLuaCache.h"
 #include "Camera.h"
 #include "CameraHandler.h"
 #include "ChatMessage.h"
@@ -524,6 +525,7 @@ void CGame::Load(const std::string& mapFileName)
 	if (!forcedQuit && IsSavedGame())
 		saveFileHandler->PostLoad();
 
+	LocalLuaCache::Report();
 	Watchdog::DeregisterThread(WDT_LOAD);
 	AddTimedJobs();
 

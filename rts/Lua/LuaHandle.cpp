@@ -58,6 +58,7 @@
 
 
 #include "LuaInclude.h"
+#include "LocalLuaCache.h"
 
 #include "lib/luasocket/src/luasocket.h"
 
@@ -539,7 +540,7 @@ bool CLuaHandle::LoadCode(lua_State* L, std::string code, const string& debug)
 	const LuaUtils::ScopedDebugTraceBack traceBack(L);
 
 	LuaUtils::TracyRemoveAlsoExtras(code.data());
-	const int error = luaL_loadbuffer(L, code.c_str(), code.size(), debug.c_str());
+	const int error = LocalLuaCache::Load(L, code.c_str(), code.size(), debug.c_str());
 
 	if (error != 0) {
 		LOG_L(L_ERROR, "[%s::%s] error=%i (%s) debug=%s msg=%s", name.c_str(), __func__, error, LuaErrorString(error), debug.c_str(), lua_tostring(L, -1));
@@ -585,7 +586,8 @@ int CLuaHandle::LoadStringData(lua_State* L)
 
 	auto handle = GetHandle(L);
 
-	if (luaL_loadbuffer_privileged(L, str, len, chunkname, handle->GetDevMode()) != 0) {
+	const int status = handle->GetDevMode() ? luaL_loadbuffer_privileged(L, str, len, chunkname, true) : LocalLuaCache::Load(L, str, len, chunkname);
+	if (status != 0) {
 		lua_pushnil(L);
 		lua_insert(L, -2);
 		return 2; // nil, then the error message
