@@ -1825,13 +1825,13 @@ void CGame::SimFrame() {
 	FrameMarkEnd(tracingSimFrameName);
 
 	#ifdef HEADLESS
-	{
+	if (gameServer == nullptr || (!gameServer->LocalFrameStep() && !gameServer->IsFreeRunning())) {
 		const float msecMaxSimFrameTime = 1000.0f / (GAME_SPEED * gs->wantedSpeedFactor);
 		const float msecDifSimFrameTime = (lastSimFrameTime - lastFrameTime).toMilliSecsf();
 		// multiply by 0.5 to give unsynced code some execution time (50% of our sleep-budget)
 		const float msecSleepTime = (msecMaxSimFrameTime - msecDifSimFrameTime) * 0.5f;
 
-		if (msecSleepTime > 0.0f && !(gameServer != nullptr && gameServer->LocalFrameStep())) {
+		if (msecSleepTime > 0.0f) {
 			spring_sleep(spring_msecs(msecSleepTime));
 		}
 	}
