@@ -1829,7 +1829,7 @@ void CGame::SimFrame() {
 		// multiply by 0.5 to give unsynced code some execution time (50% of our sleep-budget)
 		const float msecSleepTime = (msecMaxSimFrameTime - msecDifSimFrameTime) * 0.5f;
 
-		if (msecSleepTime > 0.0f) {
+		if (msecSleepTime > 0.0f && !(gameServer != nullptr && gameServer->LocalFrameStep())) {
 			spring_sleep(spring_msecs(msecSleepTime));
 		}
 	}

@@ -89,6 +89,10 @@ public:
 
 	void CreateNewFrame(bool fromServerThread, bool fixedFrameTime);
 
+	inline static bool localFrameStepRequested = false;
+	bool LocalFrameStep() const { return localFrameStep; }
+	void FinishLocalFrame(int frame);
+
 	void SetGamePausable(const bool arg);
 	void SetReloading(const bool arg) { reloadingServer = arg; }
 
@@ -295,6 +299,9 @@ private:
 	spring::thread thread;
 
 	mutable spring::recursive_mutex gameServerMutex;
+	spring::condition_variable_any localFrameReady;
+	bool localFrameStep = false;
+	int completedLocalFrame = -1;
 
 	std::atomic<bool> gameHasStarted{false};
 	std::atomic<bool> generatedGameID{false};

@@ -164,6 +164,11 @@ DEFINE_bool_EX  (onlyLocal,              "only-local",     false, "Force OnlyLoc
 
 
 
+#ifdef HEADLESS
+DEFINE_bool_EX(localBatch, "local-batch", false, "Record up to five local games, waiting for next on stdin after each quitforce");
+DEFINE_bool_EX(localFrameStep, "local-frame-step", false, "Run a local game one frame per completed client step without wall-clock pacing (requires --only-local)");
+#endif
+
 int spring::exitCode = spring::EXIT_CODE_SUCCESS;
 
 static unsigned int reloadCount = 0;
@@ -582,6 +587,13 @@ void SpringApp::ParseCmdLine(int argc, char* argv[])
 	CTextureAtlas::SetDebug(FLAGS_textureatlas);
 
 	CGameSetup::forceOnlyLocal = FLAGS_onlyLocal;
+#ifdef HEADLESS
+	if (FLAGS_localBatch && !FLAGS_localFrameStep)
+		throw content_error("--local-batch requires --local-frame-step");
+	if (FLAGS_localFrameStep && !FLAGS_onlyLocal)
+		throw content_error("--local-frame-step requires --only-local");
+	CGameServer::localFrameStepRequested = FLAGS_localFrameStep;
+#endif
 
 	// if this fails, configHandler remains null
 	// logOutput's init depends on configHandler
@@ -865,6 +877,21 @@ void SpringApp::Reload(const std::string script)
 
 	LOG("[SpringApp::%s][12] #script=" _STPF_ "", __func__, script.size());
 
+#ifdef HEADLESS
+	// The recorder has flushed the demo and Lua is gone. The controller
+	// can now safely replace the widgets and start script in the write dir.
+	if (FLAGS_localBatch && script.empty()) {
+		std::cout << "[LocalBatch] ready" << std::endl;
+		std::string command;
+		Watchdog::ClearTimer(WDT_MAIN, true);
+		if (!std::getline(std::cin, command) || command != "next") {
+			gu->globalQuit = true;
+			return;
+		}
+		Watchdog::ClearTimer(WDT_MAIN);
+		StartScript("start.txt");
+	} else
+#endif
 	if (script.empty()) {
 		// if no script, drop back to menu
 		LoadSpringMenu();

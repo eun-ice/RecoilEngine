@@ -50,6 +50,7 @@
 #include "System/TimeProfiler.h"
 #include "System/SafeUtil.h"
 #include "System/Log/ILog.h"
+#include "Rendering/LocalHeadlessAssets.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/LoadLock.h"
 
@@ -83,9 +84,10 @@ void CWorldDrawer::InitPost() const
 	char buf[512] = {0};
 
 	CModelsLock::SetThreadSafety(true);
-	const bool preloadMode = configHandler->GetBool("PreloadModels");
+	const bool lazyModels = LocalHeadlessAssets::Enabled("lazy-models");
+	const bool preloadMode = !lazyModels && configHandler->GetBool("PreloadModels");
 	{
-		loadscreen->SetLoadMessage("Loading Models");
+		loadscreen->SetLoadMessage(lazyModels ? "[LocalAssets] models on demand" : "Loading Models");
 
 		if (preloadMode) {
 			for (const auto& def : unitDefHandler->GetUnitDefsVec()) {

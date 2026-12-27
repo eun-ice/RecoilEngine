@@ -6,6 +6,11 @@
 
 #include "UnsyncedGameCommands.h"
 
+#ifdef HEADLESS
+#include "System/GflagsExt.h"
+DECLARE_bool(localBatch);
+#endif
+
 #include "UnsyncedActionExecutor.h"
 #include "SyncedGameCommands.h"
 #include "SyncedActionExecutor.h"
@@ -2435,6 +2440,16 @@ public:
 	}
 
 	bool Execute(const UnsyncedAction& action) const final {
+#ifdef HEADLESS
+		// Only explicit quitforce in a live, single-client recording can
+		// continue the batch. Errors and window close still exit normally.
+		static unsigned int completed = 0;
+		if (FLAGS_localBatch && gameServer != nullptr && gameServer->LocalFrameStep() && ++completed < 5) {
+			gameSetup->reloadScript.clear();
+			gu->globalReload = true;
+			return true;
+		}
+#endif
 		LOG("[QuitAction] user exited to system");
 
 		gu->globalQuit = true;

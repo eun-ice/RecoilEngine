@@ -34,6 +34,7 @@
 #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectile.h"
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "Sim/Weapons/WeaponDef.h"
+#include "Rendering/LocalHeadlessAssets.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/EventHandler.h"
 #include "System/RadixSort.h"
@@ -191,11 +192,20 @@ void CProjectileDrawer::KillStatic(bool reload) {
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapLinesRB() { return projectileDrawer->minimapLinesRB; }
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapPointsRB() { return projectileDrawer->minimapPointsRB; }
 
+static void AddParticleTexture(CTextureAtlas* atlas, const std::string& name, const std::string& file)
+{
+	// Preserve atlas keys, smoke counts and weapon texture references. No image I/O.
+	if (LocalHeadlessAssets::Enabled("textures"))
+		atlas->AddTex(name, 2, 2);
+	else
+		atlas->AddTexFromFile(name, file);
+}
+
 void CProjectileDrawer::Init() {
 	RECOIL_DETAILED_TRACY_ZONE;
 	eventHandler.AddClient(this);
 
-	loadscreen->SetLoadMessage("Creating Projectile Textures");
+	loadscreen->SetLoadMessage(LocalHeadlessAssets::Enabled("textures") ? "[LocalAssets] particle placeholders" : "Creating Projectile Textures");
 
 	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
 	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
@@ -235,7 +245,7 @@ void CProjectileDrawer::Init() {
 				const std::string texName = "bitmaps/" + tex;
 				const std::string smokeName = "ismoke" + IntToString(smokeTexCount, "%02i");
 
-				textureAtlas->AddTexFromFile(smokeName, texName);
+				AddParticleTexture(textureAtlas, smokeName, texName);
 				blockedTexNames.insert(StringToLower(smokeName));
 			}
 		} else {
@@ -245,7 +255,7 @@ void CProjectileDrawer::Init() {
 				const std::string smokeName = "ismoke" + smokeNum;
 				const std::string texName = "bitmaps/smoke/smoke" + smokeNum + ".tga";
 
-				textureAtlas->AddTexFromFile(smokeName, texName);
+				AddParticleTexture(textureAtlas, smokeName, texName);
 				blockedTexNames.insert(StringToLower(smokeName));
 			}
 		}
@@ -590,7 +600,7 @@ void CProjectileDrawer::ParseAtlasTextures(
 			blockedTextures.insert(textureName);
 
 		if (blockTextures || (blockedTextures.find(textureName) == blockedTextures.end()))
-			texAtlas->AddTexFromFile(texName, "bitmaps/" + texturesMap[texName]);
+			AddParticleTexture(texAtlas, texName, "bitmaps/" + texturesMap[texName]);
 	}
 
 	texturesMap.clear();
@@ -618,7 +628,7 @@ void CProjectileDrawer::ParseAtlasTextures(
 				blockedTextures.insert(textureName);
 
 			if (blockTextures || (blockedTextures.find(textureName) == blockedTextures.end()))
-				texAtlas->AddTexFromFile(texName, "bitmaps/" + texturesMap[texName]);
+				AddParticleTexture(texAtlas, texName, "bitmaps/" + texturesMap[texName]);
 		}
 
 		texturesMap.clear();

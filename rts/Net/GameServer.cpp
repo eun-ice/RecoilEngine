@@ -157,6 +157,10 @@ CGameServer::~CGameServer()
 
 void CGameServer::Initialize()
 {
+	localFrameStep = localFrameStepRequested && myGameSetup->onlyLocal && !myGameSetup->hostDemo;
+	if (localFrameStep)
+		LOG("[LocalFrameStep] enabled");
+
 	// configs
 	curSpeedCtrl = configHandler->GetInt("SpeedControl");
 	allowSpecJoin = configHandler->GetBool("AllowSpectatorJoin") || myGameSetup->onlyLocal; ///!!! mantis #4418
@@ -845,8 +849,15 @@ void CGameServer::Update()
 
 	if (!gameHasStarted)
 		CheckForGameStart();
-	else if (!PreSimFrame() || demoReader != nullptr)
+	else if (localFrameStep) {
+		// ServerReadNet has drained the orders issued through this frame.
+		if (!isPaused && completedLocalFrame == serverFrameNum) {
+			CreateNewFrame(true, true);
+			localFrameReady.notify_one();
+		}
+	} else if (!PreSimFrame() || demoReader != nullptr) {
 		CreateNewFrame(true, false);
+	}
 
 	if (hostif != nullptr) {
 		const std::string msg = hostif->GetChatMessage();
@@ -2322,7 +2333,8 @@ void CGameServer::StartGame(bool forced)
 	frameTimeLeft = 0.0f;
 	lastNewFrameTick = spring_gettime() - spring_msecs(1);
 
-	CreateNewFrame(true, false);
+	// Seed exactly frame zero. Subsequent frames need client completion.
+	CreateNewFrame(true, localFrameStep);
 }
 
 void CGameServer::SetGamePausable(const bool arg)
@@ -2769,6 +2781,17 @@ std::string CGameServer::SpeedControlToString(int speedCtrl)
 }
 
 
+void CGameServer::FinishLocalFrame(int frame)
+{
+	std::unique_lock<spring::recursive_mutex> lock(gameServerMutex);
+	completedLocalFrame = frame;
+	localFrameReady.notify_one();
+	// Keep ClientReadNet processing a batch instead of drawing after each frame.
+	localFrameReady.wait_for(lock, std::chrono::milliseconds(5), [this, frame] {
+		return quitServer || isPaused || serverFrameNum > frame;
+	});
+}
+
 __FORCE_ALIGN_STACK__
 void CGameServer::UpdateLoop()
 {
@@ -2780,10 +2803,16 @@ void CGameServer::UpdateLoop()
 
 			if (udpListener != nullptr)
 				udpListener->Update(loopSleepTime);
-			else
+			else if (!localFrameStep || !gameHasStarted)
 				spring_msecs(loopSleepTime).sleep(true);
 
-			std::lock_guard<spring::recursive_mutex> scoped_lock(gameServerMutex);
+			std::unique_lock<spring::recursive_mutex> lock(gameServerMutex);
+			if (localFrameStep && gameHasStarted) {
+				// Keep polling for pause, disconnect and shutdown while the client is idle.
+				localFrameReady.wait_for(lock, std::chrono::milliseconds(5), [this] {
+					return quitServer || (!isPaused && completedLocalFrame == serverFrameNum);
+				});
+			}
 			ServerReadNet();
 			Update();
 		}

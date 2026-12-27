@@ -289,6 +289,9 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
 
 	REGISTER_LUA_CFUNC(SetShareLevel);
 	REGISTER_LUA_CFUNC(ShareResources);
+	if (gameServer != nullptr && gameServer->LocalFrameStep()) {
+		REGISTER_LUA_CFUNC(ShareFromLocalAI);
+	}
 
 	REGISTER_LUA_CFUNC(SetLastMessagePosition);
 
@@ -3972,6 +3975,61 @@ int LuaUnsyncedCtrl::ShareResources(lua_State* L)
 	}
 
 	return 0;
+}
+
+// Record an incoming transfer from a locally hosted allied AI using the
+// existing replay protocol. No change of player, selection or simulation rules.
+int LuaUnsyncedCtrl::ShareFromLocalAI(lua_State* L)
+{
+	if (gameServer == nullptr || !gameServer->LocalFrameStep() || gu->spectating || !CanGiveOrders(L))
+		return 0;
+
+	const int source = luaL_checkint(L, 1);
+	const int target = gu->myTeam;
+	if (!teamHandler.IsValidTeam(source) || source == target || !teamHandler.AlliedTeams(source, target))
+		return 0;
+
+	const CTeam* team = teamHandler.Team(source);
+	if (team->isDead || teamHandler.Team(target)->isDead)
+		return 0;
+
+	const std::string_view kind = luaL_checkstring(L, 2);
+	const auto ais = skirmishAIHandler.GetSkirmishAIsInTeam(source, gu->myPlayerNum);
+	if (ais.empty())
+		return 0;
+
+	float metal = 0.0f;
+	float energy = 0.0f;
+	std::vector<int16_t> units;
+	if (kind == "units" && lua_istable(L, 3)) {
+		const size_t count = lua_objlen(L, 3);
+		if (count == 0 || count > (UINT16_MAX - 15) / sizeof(int16_t))
+			return 0;
+		for (size_t i = 1; i <= count; ++i) {
+			lua_rawgeti(L, 3, i);
+			const int id = lua_isnumber(L, -1) ? lua_toint(L, -1) : -1;
+			lua_pop(L, 1);
+			const CUnit* unit = unitHandler.GetUnit(id);
+			if (unit == nullptr || id > INT16_MAX || unit->team != source || unit->beingBuilt)
+				return 0;
+			units.push_back(id);
+		}
+	} else {
+		// AI shares do not clamp the amount in the receiver like player shares.
+		const float amount = lua_tofloat(L, 3);
+		if (!(amount > 0.0f))
+			return 0;
+		if (kind == "metal" && amount <= team->res.metal)
+			metal = amount;
+		else if (kind == "energy" && amount <= team->res.energy)
+			energy = amount;
+		else
+			return 0;
+	}
+
+	clientNet->Send(CBaseNetProtocol::Get().SendAIShare(gu->myPlayerNum, ais.front(), source, target, metal, energy, units));
+	lua_pushboolean(L, true);
+	return 1;
 }
 
 

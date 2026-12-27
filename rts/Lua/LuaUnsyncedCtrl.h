@@ -167,6 +167,7 @@ class LuaUnsyncedCtrl {
 
 		static int SetShareLevel(lua_State* L);
 		static int ShareResources(lua_State* L);
+		static int ShareFromLocalAI(lua_State* L);
 
 		static int SetUnitGroup(lua_State* L);
 

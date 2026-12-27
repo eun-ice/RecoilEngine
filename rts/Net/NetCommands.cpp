@@ -637,6 +637,8 @@ void CGame::ClientReadNet()
 				if ((gs->frameNum & 4095) == 0)
 					CSyncChecker::NewFrame();
 #endif
+				if (gameServer != nullptr && gameServer->LocalFrameStep())
+					gameServer->FinishLocalFrame(gs->frameNum);
 				AddTraffic(-1, packetCode, dataLength);
 			} break;
 
