@@ -165,7 +165,7 @@ DEFINE_bool_EX  (onlyLocal,              "only-local",     false, "Force OnlyLoc
 
 
 #ifdef HEADLESS
-DEFINE_bool_EX(localBatch, "local-batch", false, "Record up to five local games, waiting for next on stdin after each quitforce");
+DEFINE_bool_EX(localBatch, "local-batch", false, "Record five local games (ten with OPENING_STUDIO_LOCAL_BATCH_LIMIT=10), waiting for next on stdin after each quitforce");
 DEFINE_bool_EX(localFrameStep, "local-frame-step", false, "Run a local game one frame per completed client step without wall-clock pacing (requires --only-local)");
 #endif
 

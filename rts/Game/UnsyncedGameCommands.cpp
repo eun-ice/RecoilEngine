@@ -1,5 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 #include <array>
+#include <cstdlib>
+#include <string_view>
 #include <format>
 #include <functional>
 #include <tuple>
@@ -2443,8 +2445,11 @@ public:
 #ifdef HEADLESS
 		// Only explicit quitforce in a live, single-client recording can
 		// continue the batch. Errors and window close still exit normally.
+		// Keep the original protocol for unconfigured and older controllers.
+		static const char* limit = std::getenv("OPENING_STUDIO_LOCAL_BATCH_LIMIT");
+		static const unsigned int games = (limit && std::string_view(limit) == "10") ? 10 : 5;
 		static unsigned int completed = 0;
-		if (FLAGS_localBatch && gameServer != nullptr && gameServer->LocalFrameStep() && ++completed < 5) {
+		if (FLAGS_localBatch && gameServer != nullptr && gameServer->LocalFrameStep() && ++completed < games) {
 			gameSetup->reloadScript.clear();
 			gu->globalReload = true;
 			return true;
