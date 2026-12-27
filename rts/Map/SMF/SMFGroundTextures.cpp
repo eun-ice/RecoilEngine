@@ -10,6 +10,7 @@
 #endif
 
 #include "fmt/printf.h"
+#include "Game/RestartAssets.h"
 
 #include "SMFGroundTextures.h"
 #include "SMFFormat.h"
@@ -48,6 +49,7 @@ CONFIG(float, SMFTextureLodBias).defaultValue(0.0f).safemodeValue(0.0f).descript
 
 std::vector<CSMFGroundTextures::GroundSquare> CSMFGroundTextures::squares;
 
+static unsigned savedTileFormat = 0;
 std::vector<int> CSMFGroundTextures::tileMap;
 std::vector<char> CSMFGroundTextures::tiles;
 
@@ -74,6 +76,15 @@ CSMFGroundTextures::CSMFGroundTextures(CSMFReadMap* rm): smfMap(rm)
 	smfTextureStreaming = configHandler->GetBool("SMFTextureStreaming");
 	smfTextureLodBias = configHandler->GetFloat("SMFTextureLodBias");
 
+	auto old = RestartAssets::Take<std::vector<GroundSquare>>();
+	if (old && !smfTextureStreaming && old->size() == size_t(smfMap->numBigTexX * smfMap->numBigTexY)) {
+		squares.swap(*old);
+		tileTexFormat = savedTileFormat;
+		for (auto& square: squares)
+			square.SetDrawFrame(1);
+		LOG("[RestartAssets] ground hit squares=%zu", squares.size());
+		return;
+	}
 	LoadTiles(smfMap->GetMapFile());
 	if (smfTextureStreaming) {
 		LoadSquareTextures(3);
@@ -85,6 +96,11 @@ CSMFGroundTextures::CSMFGroundTextures(CSMFReadMap* rm): smfMap(rm)
 
 CSMFGroundTextures::~CSMFGroundTextures()
 {
+	if (RestartAssets::saving && !smfTextureStreaming && std::all_of(squares.begin(), squares.end(),
+		[](const auto& s) { return !s.HasLuaTexture() && s.GetTextureID() != 0; })) {
+		savedTileFormat = tileTexFormat;
+		RestartAssets::Store<std::vector<GroundSquare>>().swap(squares);
+	}
 	// explicitly kill textures, as doing so in the static destructor is too late (GLAD is already unloaded)
 	squares.clear();
 }

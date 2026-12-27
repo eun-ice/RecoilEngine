@@ -3,6 +3,7 @@
 #include <cstring> // mem{set,cpy}
 
 #include "xsimd/xsimd.hpp"
+#include "Game/RestartAssets.h"
 #include "SMFReadMap.h"
 #include "SMFGroundTextures.h"
 #include "SMFGroundDrawer.h"
@@ -54,6 +55,12 @@ std::vector<float> CSMFReadMap::cornerHeightMapUnsynced;
 
 static std::vector<float> normalPixels;
 
+namespace {
+	struct MapImages {
+		std::array<MapTexture, 14> raw;
+		float detail = 0, splat = 0;
+	};
+}
 CSMFReadMap::CSMFReadMap(const std::string& mapName): CEventClient("[CSMFReadMap]", 271950, false)
 {
 	RECOIL_DETAILED_TRACY_ZONE;
@@ -86,12 +93,23 @@ CSMFReadMap::CSMFReadMap(const std::string& mapName): CEventClient("[CSMFReadMap
 	{
 		auto lock = CLoadLock::GetUniqueLock();
 
-		LoadMinimap();
-
-		CreateSpecularTex();
-		CreateSplatDetailTextures();
-		CreateGrassTex();
-		CreateDetailTex();
+		auto images = RestartAssets::Take<MapImages>();
+		if (images && images->detail == texAnisotropyLevels[0] && images->splat == texAnisotropyLevels[1]) {
+			size_t i = 0;
+			for (auto* tex: StaticTextures()) {
+				auto& raw = images->raw[i++];
+				tex->SetRawTexID(raw.GetID());
+				tex->SetRawSize(raw.GetRawSize());
+				raw.SetRawTexID(0);
+			}
+			LOG("[RestartAssets] map textures hit");
+		} else {
+			LoadMinimap();
+			CreateSpecularTex();
+			CreateSplatDetailTextures();
+			CreateGrassTex();
+			CreateDetailTex();
+		}
 		CreateShadingTex();
 		CreateNormalTex();
 		CreateHeightMapTex();
@@ -103,6 +121,18 @@ CSMFReadMap::CSMFReadMap(const std::string& mapName): CEventClient("[CSMFReadMap
 
 CSMFReadMap::~CSMFReadMap()
 {
+	if (RestartAssets::saving) {
+		auto& images = RestartAssets::Store<MapImages>();
+		images.detail = texAnisotropyLevels[0];
+		images.splat = texAnisotropyLevels[1];
+		size_t i = 0;
+		for (auto* tex: StaticTextures()) {
+			auto& raw = images.raw[i++];
+			raw.SetRawTexID(*tex->GetIDPtr());
+			raw.SetRawSize(tex->GetRawSize());
+			tex->SetRawTexID(0);
+		}
+	}
 	shadingFBO = nullptr;
 	shaderHandler->ReleaseProgramObject("[CSMFReadMap]", "ShadingShader");
 	mapFile.Close();

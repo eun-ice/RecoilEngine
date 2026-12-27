@@ -40,6 +40,7 @@ private:
 	VAO skyVAO; //even though VAO has no attached VBOs, it's still needed to perform rendering
 	Shader::IProgramObject* shader;
 	MapTexture skyTex;
+	std::string sourceFile;
 	bool valid = false;
 };
 

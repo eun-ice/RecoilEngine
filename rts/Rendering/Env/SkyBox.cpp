@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "SkyBox.h"
+#include "Game/RestartAssets.h"
 #include "Rendering/GlobalRendering.h"
 #include "Rendering/GL/myGL.h"
 #include "Rendering/GL/FBO.h"
@@ -202,10 +203,22 @@ void CSkyBox::Init(uint32_t textureID, uint32_t xsize, uint32_t ysize, bool conv
 	globalRendering->drawFog = (fogStart <= 0.99f);
 }
 
+namespace {
+	struct SkyImage { MapTexture cube; std::string name; };
+}
+
 CSkyBox::CSkyBox(const std::string& texture)
 {
 	CBitmap btex;
 #ifndef HEADLESS
+	sourceFile = texture;
+	if (auto saved = RestartAssets::Take<SkyImage>(); saved && saved->name == texture) {
+		auto size = saved->cube.GetRawSize();
+		Init(saved->cube.GetID(), size.x, size.y, false);
+		saved->cube.SetRawTexID(0);
+		LOG("[RestartAssets] skybox hit");
+		return;
+	}
 	if (!btex.Load(texture) || !(btex.textype == GL_TEXTURE_CUBE_MAP || btex.textype == GL_TEXTURE_2D)) {
 		LOG_L(L_WARNING, "could not load skybox texture from file %s", texture.c_str());
 		valid = false;
@@ -221,6 +234,13 @@ CSkyBox::~CSkyBox()
 {
 	RECOIL_DETAILED_TRACY_ZONE;
 #ifndef HEADLESS
+	// A borrowed cube map or Lua texture must never change owners.
+	if (RestartAssets::saving && !sourceFile.empty() && valid && *skyTex.GetIDPtr()) {
+		auto& saved = RestartAssets::Store<SkyImage>();
+		saved.name = sourceFile;
+		saved.cube.SetRawTexID(std::exchange(*skyTex.GetIDPtr(), 0));
+		saved.cube.SetRawSize(skyTex.GetRawSize());
+	}
 	if (shader)
 		shaderHandler->ReleaseProgramObject("[SkyBox]", "SkyBox");
 #endif
