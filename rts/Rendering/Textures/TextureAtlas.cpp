@@ -118,6 +118,10 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 		return (it->second);
 	}
 
+#ifdef HEADLESS
+	// Projectiles still look up atlas entries by name, including aliases for the same file.
+	return (files[lcFile] = AddTex(std::move(texName), 2, 2, RGBA32));
+#else
 	CBitmap bitmap;
 	if (!bitmap.Load(file)) {
 		bitmap.Alloc(2, 2, 4);
@@ -129,6 +133,7 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
 		throw content_error("Unsupported bitmap format in file " + file);
 
 	return (files[lcFile] = AddTexFromMem(std::move(texName), bitmap.xsize, bitmap.ysize, RGBA32, bitmap.GetRawMem()));
+#endif
 }
 
 
@@ -146,6 +151,26 @@ bool CTextureAtlas::Finalize()
 	}
 
 	return success;
+}
+
+bool CTextureAtlas::FinalizeLayout()
+{
+	const bool allocated = atlasAllocator->Allocate();
+	files.clear();
+	if (!allocated) {
+		memTextures.clear();
+		return false;
+	}
+
+	// Lua reads the layout from the allocator. Effects also look up aliases by name.
+	for (const MemTex& tex: memTextures) {
+		const auto coords = atlasAllocator->GetTexCoordsCntr(tex.names.front());
+		for (const auto& alias: tex.names)
+			textures[alias] = coords;
+	}
+
+	memTextures.clear();
+	return true;
 }
 
 uint32_t CTextureAtlas::GetTexTarget() const
@@ -288,6 +313,10 @@ void CTextureAtlas::ReloadTextures()
 		LOG_L(L_ERROR, "[CTextureAtlas::%s] Attempting to reload non-reloadable texture atlas name=\"%s\"", __func__, name.c_str());
 		return;
 	}
+
+	// Layout-only atlases have no source pixels to reload.
+	if (memTextures.empty())
+		return;
 
 	ReinitAllocator();
 

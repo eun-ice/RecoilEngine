@@ -17,7 +17,6 @@
 #include "Rendering/GL/myGL.h"
 #include "Rendering/GL/RenderBuffers.h"
 #include "Rendering/Shaders/Shader.h"
-#include "Rendering/LocalHeadlessAssets.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/EventHandler.h"
 #include "System/FastMath.h"
@@ -73,11 +72,12 @@ CSMFGroundDrawer::CSMFGroundDrawer(CSMFReadMap* rm)
 	drawerMode = (configHandler->GetInt("ROAM") != 0)? SMF_MESHDRAWER_ROAM: SMF_MESHDRAWER_BASIC;
 	groundDetail = configHandler->GetInt("GroundDetail");
 
-	// Retain the ground drawer and its Lua hooks without reading diffuse tile files.
-	if (LocalHeadlessAssets::Enabled("textures"))
-		groundTextures = new CBaseGroundTextures();
-	else
-		groundTextures = new CSMFGroundTextures(smfMap);
+#ifdef HEADLESS
+	// Keep the drawer and Lua map-square API available without reading the SMT tiles.
+	groundTextures = new CBaseGroundTextures();
+#else
+	groundTextures = new CSMFGroundTextures(smfMap);
+#endif
 	meshDrawer = SwitchMeshDrawer(drawerMode);
 
 	smfRenderStates = { nullptr };

@@ -34,7 +34,6 @@
 #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectile.h"
 #include "Sim/Weapons/WeaponDefHandler.h"
 #include "Sim/Weapons/WeaponDef.h"
-#include "Rendering/LocalHeadlessAssets.h"
 #include "System/Config/ConfigHandler.h"
 #include "System/EventHandler.h"
 #include "System/RadixSort.h"
@@ -51,6 +50,7 @@ CONFIG(float, ProjectileReflectionMinRadius).defaultValue(0.0f).minimumValue(0.0
 CONFIG(bool, ProjectileDrawThreadedFill).defaultValue(true).safemodeValue(false).description("Generate alpha-particle geometry on the ThreadPool workers instead of the render thread. Draw order is preserved; the few particle types whose Draw is not thread-safe stay on the render thread.");
 CONFIG(bool, ProjectileDrawReuseWaterPasses).defaultValue(true).safemodeValue(false).description("When water is visible, reuse the below-water pass' alpha particle geometry for the above-water pass instead of regenerating and re-uploading it. The two passes contain identical geometry by construction; disable to force a full refill per pass.");
 
+#ifndef HEADLESS
 // sort keys are snapshotted into SortableParticle at fill time, so sorting
 // works on a contiguous array instead of dereferencing two CProjectile
 // pointers (= two likely cache misses) per comparison
@@ -157,6 +157,7 @@ static void FillParticleGeometry(std::vector<TypedRenderBuffer<VA_TYPE_PROJ>>& s
 		segStart = i + 1;
 	}
 }
+#endif
 
 CProjectileDrawer* projectileDrawer = nullptr;
 
@@ -192,20 +193,13 @@ void CProjectileDrawer::KillStatic(bool reload) {
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapLinesRB() { return projectileDrawer->minimapLinesRB; }
 TypedRenderBuffer<VA_TYPE_C>& CProjectileDrawer::GetMiniMapPointsRB() { return projectileDrawer->minimapPointsRB; }
 
-static void AddParticleTexture(CTextureAtlas* atlas, const std::string& name, const std::string& file)
-{
-	// Preserve atlas keys, smoke counts and weapon texture references. No image I/O.
-	if (LocalHeadlessAssets::Enabled("textures"))
-		atlas->AddTex(name, 2, 2);
-	else
-		atlas->AddTexFromFile(name, file);
-}
-
 void CProjectileDrawer::Init() {
 	RECOIL_DETAILED_TRACY_ZONE;
+#ifndef HEADLESS
 	eventHandler.AddClient(this);
+#endif
 
-	loadscreen->SetLoadMessage(LocalHeadlessAssets::Enabled("textures") ? "[LocalAssets] particle placeholders" : "Creating Projectile Textures");
+	loadscreen->SetLoadMessage("Creating Projectile Textures");
 
 	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
 	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
@@ -245,7 +239,7 @@ void CProjectileDrawer::Init() {
 				const std::string texName = "bitmaps/" + tex;
 				const std::string smokeName = "ismoke" + IntToString(smokeTexCount, "%02i");
 
-				AddParticleTexture(textureAtlas, smokeName, texName);
+				textureAtlas->AddTexFromFile(smokeName, texName);
 				blockedTexNames.insert(StringToLower(smokeName));
 			}
 		} else {
@@ -255,7 +249,7 @@ void CProjectileDrawer::Init() {
 				const std::string smokeName = "ismoke" + smokeNum;
 				const std::string texName = "bitmaps/smoke/smoke" + smokeNum + ".tga";
 
-				AddParticleTexture(textureAtlas, smokeName, texName);
+				textureAtlas->AddTexFromFile(smokeName, texName);
 				blockedTexNames.insert(StringToLower(smokeName));
 			}
 		}
@@ -269,9 +263,13 @@ void CProjectileDrawer::Init() {
 
 	{
 		// shield-texture memory
+#ifdef HEADLESS
+		textureAtlas->AddTex("perlintex", perlinTexSize, perlinTexSize);
+#else
 		std::array<char, 4 * perlinTexSize * perlinTexSize> perlinTexMem;
 		perlinTexMem.fill(70);
 		textureAtlas->AddTexFromMem("perlintex", perlinTexSize, perlinTexSize, CTextureAtlas::RGBA32, &perlinTexMem[0]);
+#endif
 		blockedTexNames.insert("perlintex");
 	}
 
@@ -316,12 +314,19 @@ void CProjectileDrawer::Init() {
 		ParseAtlasTextures(false, mapResGroundFXTexturesTable, blockedTexNames, groundFXAtlas);
 	}
 
-	if (!textureAtlas->Finalize()) {
-#ifndef HEADLESS
-		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
-#endif
-	}
+#ifdef HEADLESS
+	if (!textureAtlas->FinalizeLayout())
+		LOG_L(L_ERROR, "Could not allocate projectile atlas layout.");
 
+	if (!groundFXAtlas->FinalizeLayout())
+		LOG_L(L_ERROR, "Could not allocate groundFX atlas layout.");
+#else
+	if (!textureAtlas->Finalize())
+		LOG_L(L_ERROR, "Could not finalize projectile-texture atlas. Use fewer/smaller textures.");
+
+	if (!groundFXAtlas->Finalize())
+		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
+#endif
 
 	flaretex        = &textureAtlas->GetTexture("flare");
 	explotex        = &textureAtlas->GetTexture("explo");
@@ -360,15 +365,14 @@ void CProjectileDrawer::Init() {
 	wrecktex           = &textureAtlas->GetTextureWithBackup("wrecktexture",           "circularthingy");
 	plasmatex          = &textureAtlas->GetTextureWithBackup("plasmatexture",          "circularthingy");
 
-
-	if (!groundFXAtlas->Finalize())
-		LOG_L(L_ERROR, "Could not finalize groundFX texture atlas. Use fewer/smaller textures.");
-
 	groundflashtex = &groundFXAtlas->GetTexture("groundflash");
 	groundringtex = &groundFXAtlas->GetTexture("groundring");
 	seismictex = &groundFXAtlas->GetTexture("seismic");
 
-
+#ifdef HEADLESS
+	// Also resolves the trail, impact and bounce explosion generators.
+	LoadWeaponTextures();
+#else
 	for (int a = 0; a < 4; ++a) {
 		perlinBlend[a] = 0.0f;
 	}
@@ -450,19 +454,24 @@ void CProjectileDrawer::Init() {
 	sdbc = std::make_unique<ScopedDepthBufferCopy>(false);
 
 	EnableSoften(configHandler->GetInt("SoftParticles"));
+#endif
 }
 
 void CProjectileDrawer::Kill() {
 	RECOIL_DETAILED_TRACY_ZONE;
+#ifndef HEADLESS
 	eventHandler.RemoveClient(this);
 	autoLinkedEvents.clear();
 
 	glDeleteTextures(8, perlinBlendTex);
+#endif
 	spring::SafeDelete(textureAtlas);
 	spring::SafeDelete(groundFXAtlas);
 
 	smokeTextures.clear();
+	perlinTexObjects = 0;
 
+#ifndef HEADLESS
 	renderProjectiles.clear();
 
 	sortedParticles.clear();
@@ -471,8 +480,6 @@ void CProjectileDrawer::Kill() {
 	mtFillBuffers.clear();
 
 	perlinFB.Kill();
-
-	perlinTexObjects = 0;
 	drawPerlinTex = false;
 
 	drawSorted = true;
@@ -483,10 +490,16 @@ void CProjectileDrawer::Kill() {
 	sdbc = nullptr;
 
 	configHandler->Set("SoftParticles", wantSoften);
+#endif
 }
 
 void CProjectileDrawer::UpdateDrawFlags()
 {
+#ifdef HEADLESS
+	// Lua VBO projectile transforms still read the interpolated position.
+	for (CProjectile* p: projectileHandler.GetActiveProjectiles(true))
+		p->drawPos = p->GetDrawPos(globalRendering->timeOffset);
+#else
 	ZoneScopedN("ProjectileDrawer::UpdateDrawFlags");
 
 	// water reflections are distorted enough that small particles contribute
@@ -557,7 +570,7 @@ void CProjectileDrawer::UpdateDrawFlags()
 				p->AddDrawFlag(DrawFlags::SO_SHTRAN_FLAG);
 		}
 	});
-
+#endif
 }
 
 bool CProjectileDrawer::CheckSoftenExt()
@@ -600,7 +613,7 @@ void CProjectileDrawer::ParseAtlasTextures(
 			blockedTextures.insert(textureName);
 
 		if (blockTextures || (blockedTextures.find(textureName) == blockedTextures.end()))
-			AddParticleTexture(texAtlas, texName, "bitmaps/" + texturesMap[texName]);
+			texAtlas->AddTexFromFile(texName, "bitmaps/" + texturesMap[texName]);
 	}
 
 	texturesMap.clear();
@@ -628,7 +641,7 @@ void CProjectileDrawer::ParseAtlasTextures(
 				blockedTextures.insert(textureName);
 
 			if (blockTextures || (blockedTextures.find(textureName) == blockedTextures.end()))
-				AddParticleTexture(texAtlas, texName, "bitmaps/" + texturesMap[texName]);
+				texAtlas->AddTexFromFile(texName, "bitmaps/" + texturesMap[texName]);
 		}
 
 		texturesMap.clear();
@@ -734,6 +747,34 @@ bool CProjectileDrawer::ShouldDrawProjectile(const CProjectile* p, uint8_t thisP
 	return p->HasDrawFlag(static_cast<DrawFlags>(thisPassMask));
 }
 
+#ifdef HEADLESS
+// Keep game call-ins without maintaining render lists or generating geometry.
+void CProjectileDrawer::DrawOpaque(bool drawReflection, bool drawRefraction)
+{
+	if (drawReflection || drawRefraction)
+		return;
+
+	const CCamera* cam = CCameraHandler::GetCamera(CCamera::CAMTYPE_PLAYER);
+	for (const CProjectile* p: projectileHandler.GetActiveProjectiles(true)) {
+		if (!p->luaDraw || p->model == nullptr || p->createMe || !(p->weapon || p->piece))
+			continue;
+
+		if (CanDrawProjectile(p, p->GetAllyteamID()) && cam->InView(p->drawPos, p->GetDrawRadius()))
+			eventHandler.DrawProjectile(p);
+	}
+}
+
+void CProjectileDrawer::DrawAlpha(bool drawAboveWater, bool drawBelowWater, bool drawReflection, bool drawRefraction)
+{
+	eventHandler.DrawWorldPreParticles(drawAboveWater, drawBelowWater, drawReflection, drawRefraction);
+}
+
+void CProjectileDrawer::DrawProjectilesMiniMap() {}
+void CProjectileDrawer::DrawShadowOpaque() {}
+void CProjectileDrawer::DrawShadowTransparent() {}
+void CProjectileDrawer::DrawGroundFlashes() {}
+void CProjectileDrawer::UpdateTextures() {}
+#else
 void CProjectileDrawer::DrawProjectilesMiniMap()
 {
 	ZoneScopedN("ProjectileDrawer::DrawMiniMap");
@@ -1396,8 +1437,7 @@ void CProjectileDrawer::GenerateNoiseTex(uint32_t tex)
 	glBindTexture(GL_TEXTURE_2D, tex);
 	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, perlinBlendTexSize, perlinBlendTexSize, GL_RGBA, GL_UNSIGNED_BYTE, &mem[0]);
 }
-
-
+#endif // HEADLESS
 
 void CProjectileDrawer::RenderProjectileCreated(const CProjectile* p)
 {
