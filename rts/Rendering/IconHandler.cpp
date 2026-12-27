@@ -1,6 +1,7 @@
 /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 
 #include "IconHandler.h"
+#include "Game/RestartAssets.h"
 
 #include <algorithm>
 #include <cassert>
@@ -24,6 +25,19 @@
 namespace icon {
 
 CIconHandler iconHandler;
+namespace {
+	struct BaseIcons {
+		spring::unordered_map<std::string, size_t> names;
+		std::vector<IconData> entries;
+		size_t defaultIdx = 0, order = 0;
+		uint32_t texture = 0;
+		int2 size;
+		~BaseIcons() { if (texture) glDeleteTextures(1, &texture); }
+	};
+	// Never reuse the Lua-extended icon list. Capture the original definitions.
+	static BaseIcons original;
+	static unsigned originalID = 0;
+}
 
 /******************************************************************************/
 //
@@ -35,6 +49,20 @@ void CIconHandler::Kill()
 	defaultIconIdx = INVALID_ICON_INDEX;
 	drawOrderIconCount = 0;
 
+	if (RestartAssets::saving && originalID && originalID == atlasTextureIDs[0]) {
+		auto& saved = RestartAssets::Store<BaseIcons>();
+		saved.names = original.names;
+		saved.entries = original.entries;
+		saved.defaultIdx = original.defaultIdx;
+		saved.order = original.order;
+		saved.size = original.size;
+		saved.texture = std::exchange(atlasTextureIDs[0], 0);
+	}
+	if (!RestartAssets::saving) {
+		original.names.clear();
+		original.entries.clear();
+	}
+	originalID = 0;
 	glDeleteTextures(2, atlasTextureIDs.data());
 	atlasTextureIDs = { 0 };
 	atlasTextureSizes = { int2{0, 0}, int2{0, 0} };
@@ -171,6 +199,16 @@ bool CIconHandler::CreateAtlasTexture(size_t atlasIdx)
 
 void CIconHandler::LoadIcons(const std::string& filename)
 {
+	if (auto saved = RestartAssets::Take<BaseIcons>()) {
+		iconsMap = saved->names;
+		iconsData = saved->entries;
+		defaultIconIdx = saved->defaultIdx;
+		drawOrderIconCount = saved->order;
+		atlasTextureIDs[0] = originalID = std::exchange(saved->texture, 0);
+		atlasTextureSizes[0] = saved->size;
+		LOG("[RestartAssets] icon atlas hit");
+		return;
+	}
 	LuaParser luaParser(filename, SPRING_VFS_MOD_BASE, SPRING_VFS_MOD_BASE);
 
 	if (!luaParser.Execute())
@@ -201,6 +239,14 @@ void CIconHandler::LoadIcons(const std::string& filename)
 
 	// force Update()
 	Update();
+	if (RestartAssets::active && atlasTextureIDs[0]) {
+		original.names = iconsMap;
+		original.entries = iconsData;
+		original.defaultIdx = defaultIconIdx;
+		original.order = drawOrderIconCount;
+		original.size = atlasTextureSizes[0];
+		originalID = atlasTextureIDs[0];
+	}
 }
 
 bool CIconHandler::AddIcon(

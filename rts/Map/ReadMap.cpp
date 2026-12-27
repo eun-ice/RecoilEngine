@@ -6,6 +6,8 @@
 
 #include "xsimd/xsimd.hpp"
 #include "ReadMap.h"
+#include "Game/RestartAssets.h"
+#include <cstring>
 #include "MapDamage.h"
 #include "MapInfo.h"
 #include "MetalMap.h"
@@ -404,7 +406,43 @@ void CReadMap::Initialize()
 
 	// not callable here because losHandler is still uninitialized, deferred to Game::PostLoadSim
 	// InitHeightMapDigestVectors();
-	UpdateHeightMapSynced({0, 0, mapDims.mapx, mapDims.mapy});
+	{
+		struct InitialTerrain {
+			int width = 0, height = 0;
+			std::vector<float> corners, centers, maxima, slopes;
+			std::vector<float3> faces, normals, horizontal;
+			decltype(mipCenterHeightMaps) mips;
+		};
+		// Retain the immutable initial values only, bounded to 2048² squares.
+		const bool cache = RestartAssets::active && size_t(mapDims.mapx) * mapDims.mapy <= 4u * 1024 * 1024;
+		auto* data = cache ? &RestartAssets::Store<InitialTerrain>() : nullptr;
+		if (data && RestartAssets::match && data->width == mapDims.mapx && data->height == mapDims.mapy &&
+			data->corners.size() == originalHeightMap.size() &&
+			std::memcmp(data->corners.data(), originalHeightMap.data(), originalHeightMap.size() * sizeof(float)) == 0) {
+			const auto& saved = *data;
+			// Shared map pointers were already published, so restore in place.
+			const auto restore = [](const auto& src, auto& dst) { std::copy(src.begin(), src.end(), dst.begin()); };
+			restore(saved.centers, centerHeightMap);
+			restore(saved.maxima, maxHeightMap);
+			restore(saved.slopes, slopeMap);
+			restore(saved.faces, faceNormalsSynced);
+			restore(saved.faces, faceNormalsUnsynced);
+			restore(saved.normals, centerNormalsSynced);
+			restore(saved.normals, centerNormalsUnsynced);
+			restore(saved.horizontal, centerNormals2D);
+			for (size_t i = 0; i < saved.mips.size(); ++i)
+				restore(saved.mips[i], mipCenterHeightMaps[i]);
+			unsyncedHeightMapUpdates.push_back({0, 0, mapDims.mapx, mapDims.mapy});
+			LOG("[RestartAssets] terrain hit");
+		} else {
+			UpdateHeightMapSynced({0, 0, mapDims.mapx, mapDims.mapy});
+			if (data) {
+				*data = {mapDims.mapx, mapDims.mapy, originalHeightMap, centerHeightMap, maxHeightMap, slopeMap,
+					faceNormalsSynced, centerNormalsSynced, centerNormals2D, mipCenterHeightMaps};
+				LOG("[RestartAssets] terrain saved");
+			}
+		}
+	}
 
 	unsyncedHeightInfo.resize(
 		(mapDims.mapx / PATCH_SIZE) * (mapDims.mapy / PATCH_SIZE),

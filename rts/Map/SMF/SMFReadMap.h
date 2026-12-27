@@ -207,6 +207,14 @@ private:
 	std::unique_ptr<FBO> shadingFBO;
 	Shader::IProgramObject* shadingShader = nullptr;
 
+	// Only file-backed raw textures survive. Lua overrides, height,
+	// normal and shading textures are rebuilt for each game.
+	std::array<MapTexture*, 14> StaticTextures() {
+		return {&minimapTex, &grassShadingTex, &detailTex, &specularTex, &blendNormalsTex,
+			&splatDistrTex, &splatDetailTex, &skyReflectModTex, &lightEmissionTex, &parallaxHeightTex,
+			&splatNormalTextures[0], &splatNormalTextures[1], &splatNormalTextures[2], &splatNormalTextures[3]};
+	}
+
 	MapTexture grassShadingTex;       // specifies grass-blade modulation color (defaults to minimapTex)
 	MapTexture detailTex;             // supplied by the map
 	MapTexture minimapTex;            // supplied by the map
