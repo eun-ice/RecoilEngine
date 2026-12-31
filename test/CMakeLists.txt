@@ -550,6 +550,7 @@ endif()
 	set(test_name SerializeLuaState)
 	set(test_src
 			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSerializeLuaState.cpp"
+			"${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testLegacyFloatToInt.cpp"
 			"${ENGINE_SOURCE_DIR}/Lua/LuaMemPool.cpp"
 			"${ENGINE_SOURCE_DIR}/System/Misc/SpringTime.cpp"
 			"${ENGINE_SOURCE_DIR}/System/creg/Serializer.cpp"
