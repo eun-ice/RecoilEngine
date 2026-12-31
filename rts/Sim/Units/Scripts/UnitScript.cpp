@@ -6,6 +6,7 @@
 #include "CobDefines.h"
 #include "CobFile.h"
 #include "CobInstance.h"
+#include "System/LegacyFloatToInt.h"
 #include "System/SafeUtil.h"
 #include "UnitScriptEngine.h"
 
@@ -1229,7 +1230,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
 		if (shield == nullptr)
 			return -1;
 
-		return int(static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE));
+		return spring::LegacyX86FloatToInt(static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE));
 	} break;
 
 	case STEALTH: {
