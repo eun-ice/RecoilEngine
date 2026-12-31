@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 #include "Game/GameSetup.h"
+#include "Game/RestartAssets.h"
 #include "System/Log/ILog.h"
 
 namespace LocalLuaCache {
@@ -16,11 +17,16 @@ namespace LocalLuaCache {
 
 	inline bool Enabled()
 	{
-		static const bool enabled = [] {
-			const char* mode = std::getenv("BAR_LUA_CACHE");
-			return mode && std::string_view(mode) == "ram";
-		}();
-		return CGameSetup::forceOnlyLocal && enabled;
+		if (!CGameSetup::forceOnlyLocal)
+			return false;
+		const char* mode = std::getenv("BAR_LUA_CACHE");
+		if (mode)
+			return std::string_view(mode) == "ram";
+#ifdef __APPLE__
+		return RestartAssets::active;
+#else
+		return false;
+#endif
 	}
 
 	struct Stats {
