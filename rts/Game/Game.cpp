@@ -387,8 +387,13 @@ void CGame::Load(const std::string& mapFileName)
 		bool eligible = false;
 #ifndef HEADLESS
 		const char* reuse = std::getenv("BAR_RELOAD_REUSE");
-		eligible = CGameSetup::forceOnlyLocal && gameSetup->hostDemo && Threading::IsMainThread()
-			&& reuse && std::string_view(reuse) == "on";
+		bool enabled = reuse && std::string_view(reuse) == "on";
+#ifdef __APPLE__
+		// Keep local replay restarts fast without requiring a special launcher.
+		if (!reuse)
+			enabled = true;
+#endif
+		eligible = enabled && CGameSetup::forceOnlyLocal && gameSetup->hostDemo && Threading::IsMainThread();
 #endif
 		if (eligible) {
 			const auto key = std::make_tuple(gameSetup->demoName, gameSetup->mapName, gameSetup->modName,
