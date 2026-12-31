@@ -251,7 +251,7 @@ void CSMFGroundDrawer::DrawDeferredPass(const DrawPass::e& drawPass, bool alphaT
 			glDisable(GL_ALPHA_TEST);
 		}
 
-		smfRenderStates[RENDER_STATE_SEL]->Disable(this, drawPass);
+		smfRenderStates[RENDER_STATE_SEL]->Disable(this, DrawPass::TerrainDeferred);
 		smfRenderStates[RENDER_STATE_SEL]->SetCurrentShader(this, DrawPass::Normal);
 
 		if (deferredEvents)
