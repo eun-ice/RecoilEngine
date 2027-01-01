@@ -119,8 +119,13 @@ before `MacCommandAsCtrl`, which defaults to 1. Command then works as Alt,
 Option works as Ctrl, and physical Control stays Ctrl. This includes keyboard
 shortcuts, mouse modifiers and the modifier state reported to widgets.
 
-To check it, try the same Alt binding with left and right Command, then try
-Option+V in a text field. Hold both keys to check Ctrl+Alt, switch windows
+With both settings enabled, Command+A/C/X/V still work in text fields.
+While SDL text input is active, Lua key press handlers see Ctrl for these
+four shortcuts. Game bindings continue to use Alt.
+
+To check it, try the same Alt binding with left and right Command. In chat,
+type a few words and use Command+A, C, X and V to select, copy, cut and
+paste them. Check Option+V too. Hold both modifiers for Ctrl+Alt, switch windows
 and release them, then return to verify that neither modifier is stuck.
 Set `MacCmdActsAsAlt = 0` and restart to restore the original layout.
 
